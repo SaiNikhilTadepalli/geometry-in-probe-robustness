@@ -1,0 +1,3 @@
+[submodule "rl-rewardhacking-ext"]
+	path = rl-rewardhacking-ext
+	url = https://github.com/ariahw/rl-rewardhacking-ext
