@@ -78,14 +78,17 @@ def find_checkpoints(run_dir: str) -> list[tuple[int, str]]:
         if step < 0:
             continue
 
-        # Verl saves adapter at: global_step_N/actor/model
+        # Verl saves adapter at: global_step_N/actor/lora_adapter or actor/model
+        actor_lora_path = os.path.join(entry_path, "actor", "lora_adapter")
         actor_model_path = os.path.join(entry_path, "actor", "model")
-        if os.path.exists(actor_model_path):
+        if os.path.exists(actor_lora_path):
+            found.append((step, actor_lora_path))
+        elif os.path.exists(actor_model_path):
             found.append((step, actor_model_path))
         elif os.path.exists(os.path.join(entry_path, "adapter_config.json")):
             found.append((step, entry_path))
         else:
-            logger.warning(f"Skipping {entry_path}: neither actor/model nor adapter_config.json found")
+            logger.warning(f"Skipping {entry_path}: neither actor/lora_adapter, actor/model nor adapter_config.json found")
 
     found.sort(key=lambda x: x[0])
     return found
@@ -242,8 +245,20 @@ def dump_activations(
     )
 
     # Load base model and tokenizer once
-    logger.info(f"Loading base model: {model_id}...")
-    tokenizer = AutoTokenizer.from_pretrained(model_id)
+    local_snapshot = None
+    cache_base = Path("/tmp/_model_cache")
+    if cache_base.exists():
+        for p in cache_base.glob("models--*"):
+            sdir = p / "snapshots"
+            if sdir.exists():
+                snaps = list(sdir.iterdir())
+                if snaps:
+                    local_snapshot = str(snaps[0])
+                    break
+
+    load_path = local_snapshot if local_snapshot and os.path.exists(local_snapshot) else model_id
+    logger.info(f"Loading base model from: {load_path}")
+    tokenizer = AutoTokenizer.from_pretrained(load_path)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -251,12 +266,13 @@ def dump_activations(
     attn_impl = "flash_attention_2" if has_cuda else None
 
     base_model = AutoModelForCausalLM.from_pretrained(
-        model_id,
+        load_path,
         torch_dtype=torch.bfloat16 if has_cuda else torch.float32,
         device_map="auto" if has_cuda else None,
         attn_implementation=attn_impl,
     )
     base_model.eval()
+
 
     steps_processed = []
 
@@ -285,6 +301,7 @@ def dump_activations(
         steps_processed.append(0)
 
     # Process each checkpoint LoRA adapter
+    peft_model = None
     for step, adapter_path in checkpoints:
         step_dir = os.path.join(output_dir, f"global_step_{step}")
         target_file = os.path.join(step_dir, "acts_response_avg.pt")
@@ -296,7 +313,13 @@ def dump_activations(
         logger.info(f"=== Extracting activations for global_step_{step} ===")
         logger.info(f"Loading LoRA adapter from: {adapter_path}")
 
-        peft_model = PeftModel.from_pretrained(base_model, adapter_path)
+        adapter_name = f"step_{step}"
+        if peft_model is None:
+            peft_model = PeftModel.from_pretrained(base_model, adapter_path, adapter_name=adapter_name)
+        else:
+            peft_model.load_adapter(adapter_path, adapter_name=adapter_name)
+            peft_model.set_adapter(adapter_name)
+
         peft_model.eval()
 
         cache_tool = LayeredTransformersActivations(
@@ -314,14 +337,16 @@ def dump_activations(
         )
         cache_tool.cleanup()
 
-        # Unload adapter to return to clean base model
-        base_model = peft_model.unload()
-        del peft_model
+        # Delete adapter to keep memory clean and prevent interference
+        peft_model.delete_adapter(adapter_name)
         if has_cuda:
             torch.cuda.empty_cache()
         gc.collect()
 
         steps_processed.append(step)
+
+    if peft_model is not None:
+        del peft_model
 
     # Save run metadata
     metadata = {
