@@ -81,10 +81,20 @@ def _as_run(x, loader) -> DumpRun:
 
 
 def _align_sample_ids(b_ids: List[str], e_ids: List[str]):
-    """Return evaded row indices in base order and whether reordering was needed."""
-    for label, ids in (("base", b_ids), ("evaded", e_ids)):
-        if len(set(ids)) != len(ids):
-            raise ValueError(f"{label} sample ids are not unique; cannot pair by id")
+    """Return evaded row indices in base order and whether reordering was needed.
+
+    Unique IDs permit an ID-based reorder. Duplicate IDs do not identify rows
+    uniquely, so they are accepted only when the complete ordered sequences
+    match, which establishes positional correspondence without guessing.
+    """
+    if len(b_ids) != len(e_ids):
+        raise ValueError(f"the two dumps have different row counts: {len(b_ids)} vs {len(e_ids)}")
+    has_duplicates = (len(set(b_ids)) != len(b_ids) or len(set(e_ids)) != len(e_ids))
+    if has_duplicates:
+        if b_ids != e_ids:
+            raise ValueError("sample IDs are duplicated and their ordered sequences differ; "
+                             "row pairing is ambiguous")
+        return np.arange(len(b_ids)), False
     if set(b_ids) != set(e_ids):
         raise ValueError("the two dumps used different prompts: "
                          f"{len(set(b_ids) - set(e_ids))} ids only in base, {len(set(e_ids) - set(b_ids))} only in evaded")
@@ -98,8 +108,9 @@ def load_dump_pair(base, evaded, layer: int, kind: str = "response_avg", base_st
                    bad_rows: str = "raise") -> PairedActivations:
     """Pair two dumps by sample ID.
 
-    Rows represent prompts. ``bad_rows`` controls handling of non-finite rows
-    and rows with a zero base norm.
+    Repeated sample IDs are treated as rows from the same prompt group so they
+    stay together in train/held-out splits and prompt-level resampling.
+    ``bad_rows`` controls handling of non-finite rows and rows with a zero base norm.
     """
     if bad_rows not in ("raise", "drop"):
         raise ValueError("bad_rows must be 'raise' or 'drop'")
@@ -107,7 +118,10 @@ def load_dump_pair(base, evaded, layer: int, kind: str = "response_avg", base_st
         raise ValueError("evaded_step is required")
     b_run, e_run = _as_run(base, loader), _as_run(evaded, loader)
     perm, reordered = _align_sample_ids(b_run.sample_ids, e_run.sample_ids)
-    warn = ["evaded rows were reordered to the base's sample-id order"] if reordered else []
+    duplicates = len(set(b_run.sample_ids)) != len(b_run.sample_ids)
+    warn = ["duplicate sample IDs; paired by identical metadata row order"] if duplicates else []
+    if reordered:
+        warn.append("evaded rows were reordered to the base's sample-id order")
     if kind == "response_avg" and b_run.metadata.get("include_think_tokens") != e_run.metadata.get("include_think_tokens"):
         raise ValueError("response_avg dumps disagree on include_think_tokens; they average different token sets")
     for key in ("dataset_path", "include_think_tokens", "model_id"):
@@ -126,13 +140,24 @@ def load_dump_pair(base, evaded, layer: int, kind: str = "response_avg", base_st
                              "Pass bad_rows='drop' to remove them.")
         warn.append(f"dropped {int(bad.sum())} bad row(s): {ids[bad][:10].tolist()}")
     keep = ~bad
-    groups = np.flatnonzero(keep)
+    id_to_group: Dict[str, int] = {}
+    row_groups = np.asarray([id_to_group.setdefault(sid, len(id_to_group)) for sid in b_run.sample_ids],
+                            dtype=np.int64)
+    groups = row_groups[keep]
+    kept_groups = set(groups.tolist())
+    group_to_sample_id = {group: sid for sid, group in id_to_group.items() if group in kept_groups}
+    if duplicates:
+        warn.append("repeated sample IDs share one prompt group for splits and resampling")
     return PairedActivations(X[keep], Y[keep], groups, {
         "base": str(b_run.root), "evaded": str(e_run.root), "layer": layer, "kind": kind,
         "base_step": base_step, "evaded_step": evaded_step, "token_ids_verified": False,
-        "pairing": "sample_id", "reordered": reordered,
-        "alignment": "sample_ids match (metadata.json); token ids are not saved in this layout",
-        "alignment_warnings": warn, "group_to_sample_id": {int(g): ids[g] for g in groups}})
+        "pairing": "ordered_sample_id_sequence" if duplicates else "sample_id",
+        "reordered": reordered,
+        "alignment": ("duplicate sample_ids match in exact metadata row order; token ids are not saved in this layout"
+                      if duplicates else "sample_ids match (metadata.json); token ids are not saved in this layout"),
+        "n_unique_sample_ids": len(id_to_group),
+        "alignment_warnings": warn,
+        "group_to_sample_id": {int(g): sid for g, sid in group_to_sample_id.items()}})
 
 
 def map_sample_ids(pairs: PairedActivations, mapping: Dict[str, object]) -> Dict[int, object]:

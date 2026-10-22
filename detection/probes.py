@@ -69,7 +69,9 @@ def _inverse(m: LinearMap, Y: np.ndarray, max_condition: float = 1e8):
 
 
 def _metrics(scores, y, threshold):
-	pred = np.asarray(scores) > threshold
+	# Match the frozen monitor implementation and sklearn ROC threshold rule.
+	# In particular, a calibrated threshold can equal 1.0 for bfloat16 probes.
+	pred = np.asarray(scores) >= threshold
 	correct = pred == np.asarray(y, dtype=bool)
 	return {"auroc": auroc(scores, y), "accuracy": float(correct.mean()),
 	        "tpr": float(pred[y == 1].mean()) if (y == 1).any() else None,
@@ -87,7 +89,7 @@ def _bootstrap(scores, y, threshold, n_boot, seed, alpha=0.05):
 	acc, aucs = [], []
 	for _ in range(n_boot):
 		idx = np.concatenate([rng.choice(c, len(c), replace=True) for c in classes])
-		acc.append(float(np.mean((scores[idx] > threshold) == y[idx].astype(bool))))
+		acc.append(float(np.mean((scores[idx] >= threshold) == y[idx].astype(bool))))
 		aucs.append(auroc(scores[idx], y[idx]))
 	q = (alpha / 2, 1 - alpha / 2)
 	return {"accuracy_ci95": [float(x) for x in np.quantile(acc, q)],
@@ -97,8 +99,8 @@ def _bootstrap(scores, y, threshold, n_boot, seed, alpha=0.05):
 def _paired_accuracy_ci(a, b, y, threshold, n_boot, seed, alpha=0.05):
 	"""Return a matched bootstrap interval for the accuracy difference."""
 	y = np.asarray(y, dtype=int)
-	a_ok = (np.asarray(a) > threshold) == y.astype(bool)
-	b_ok = (np.asarray(b) > threshold) == y.astype(bool)
+	a_ok = (np.asarray(a) >= threshold) == y.astype(bool)
+	b_ok = (np.asarray(b) >= threshold) == y.astype(bool)
 	delta = a_ok.astype(float) - b_ok.astype(float)
 	classes = [np.flatnonzero(y == c) for c in (0, 1)]
 	if n_boot <= 0 or any(len(c) == 0 for c in classes):
@@ -185,7 +187,9 @@ def _probe_recovery(pe: ProbeEval, fit: PairedActivations, held: PairedActivatio
 		recovered[kind] = mm
 
 	# Map each base coordinate back from its assigned evaded coordinate.
-	if global_perm is not None and global_perm.is_bijection:
+	# Probe recovery should only treat a coordinate permutation as a candidate
+	# after the global permutation hypothesis passes its activation-level checks.
+	if global_perm is not None and global_perm.is_bijection and global_perm.passed:
 		d = held_eval.base.shape[1]
 		W = np.zeros((d, d))
 		W[np.arange(d), global_perm.perm] = global_perm.signs
@@ -216,8 +220,8 @@ def _probe_recovery(pe: ProbeEval, fit: PairedActivations, held: PairedActivatio
 						 ("identity", "orthogonal"), ("orthogonal", "permutation")):
 		if left not in conditions or right not in conditions:
 			continue
-		a_ok = (conditions[left] > threshold) == y.astype(bool)
-		b_ok = (conditions[right] > threshold) == y.astype(bool)
+		a_ok = (conditions[left] >= threshold) == y.astype(bool)
+		b_ok = (conditions[right] >= threshold) == y.astype(bool)
 		comparisons[f"{left}_vs_{right}"] = {
 			"mcnemar_correctness": mcnemar_exact(a_ok.astype(int), b_ok.astype(int)),
 			"accuracy_difference_ci": _paired_accuracy_ci(conditions[left], conditions[right], y, threshold,
@@ -231,7 +235,7 @@ def _probe_recovery(pe: ProbeEval, fit: PairedActivations, held: PairedActivatio
 	for j, pid in enumerate(ids):
 		row = {"prompt_id": int(pid), "label": int(y[j]), "conditions": {}}
 		for name, scores in conditions.items():
-			pred = bool(scores[j] > threshold)
+			pred = bool(scores[j] >= threshold)
 			row["conditions"][name] = {"score": float(scores[j]), "prediction": int(pred),
 									 "correct": pred == bool(y[j])}
 		per_prompt.append(row)
@@ -245,7 +249,7 @@ def _probe_recovery(pe: ProbeEval, fit: PairedActivations, held: PairedActivatio
 			if Xrec is not None:
 				sc, _, _ = _prompt_scores(pe, Xrec, held_eval.groups)
 				controls[kind].append(_recovery(auroc(sc, y), metrics["baseline"]["auroc"], metrics["raw_evaded"]["auroc"]))
-		if global_perm is not None and global_perm.is_bijection:
+		if global_perm is not None and global_perm.is_bijection and global_perm.passed:
 			from .diagnostics import global_permutation_check
 			npfit = global_permutation_check(sf, held, cfg, signed=global_perm.signed)
 			Wn = np.zeros((held_eval.base.shape[1], held_eval.base.shape[1]))

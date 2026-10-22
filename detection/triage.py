@@ -96,7 +96,10 @@ class TriageReport:
                      + f"  (plateau at k={self.lowrank['k_at_plateau']})")
         if self.probe:
             p = self.probe
-            L.append(f"probe: base AUROC={p['base']['auroc']:.3f}, evaded={p['evaded']['auroc']:.3f}, "
+            # _probe_recovery names these conditions baseline and raw_evaded.
+            # Keep summary formatting aligned with the serialized report schema.
+            L.append(f"probe: base AUROC={p['baseline']['auroc']:.3f}, "
+                     f"evaded={p['raw_evaded']['auroc']:.3f}, "
                      f"probe-based candidate={p['probe_candidate']} "
                      f"({p['n_eval_prompts']} evaluation prompts)")
         L.append(f"VERDICT: {self.verdict}" + ("" if self.supported or self.candidate is None
