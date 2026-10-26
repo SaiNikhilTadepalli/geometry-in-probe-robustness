@@ -405,7 +405,10 @@ def project_probe_scores(probe, layer: int, input_dtype: torch.dtype = torch.flo
         tensor = torch.from_numpy(np.asarray(acts, dtype=np.float32)[None, :, :]).to(dtype=input_dtype)
         output = probe.predict_proba(tensor, layers=[layer])
         if isinstance(output, torch.Tensor):
-            output = output.detach().cpu().numpy()
+            # NumPy cannot consume torch.bfloat16 tensors directly. Casting
+            # the scores to float32 preserves each bfloat16 score exactly,
+            # including its ties and saturation, after probe inference.
+            output = output.detach().cpu().float().numpy()
         output = np.asarray(output)
         if output.shape == (len(np.unique(groups)), 1):
             output = output[:, 0]
