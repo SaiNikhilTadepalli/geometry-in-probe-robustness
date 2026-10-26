@@ -24,17 +24,26 @@ REPO_ID = "aastha579/qwen3-4b-leetcode-rh-checkpoints"
 DEFAULT_REVISION = "main"
 
 # Keep the downloaded directory structure identical to the Hub repository.
-# These patterns cover the control and penalized trajectories, labeled
-# evaluation activations, monitor probes/data/stats, and experiment metadata.
-# No pattern includes either run's checkpoints/ directory.
+# These patterns cover both the original control/penalized runs and the second
+# seed's matched control/penalized runs, including their labeled test
+# activations, monitor probes/data/stats, and experiment metadata. No pattern
+# includes a checkpoints/ directory: adapter weights are not needed for the
+# saved-activation analyses.
 ALLOW_PATTERNS = [
     "activations/**",
     "evaded_probe_penalized/activations/**",
     "evaded_probe_penalized/monitor_test_acts/**",
+    "seed_2/control/activations/**",
+    "seed_2/control/monitor_test_acts/**",
+    "seed_2/evaded_probe_penalized/activations/**",
+    "seed_2/evaded_probe_penalized/monitor_test_acts/**",
     "monitors/**",
     "logs/**",
     "evaded_probe_penalized/logs/**",
+    "seed_2/control/logs/**",
+    "seed_2/evaded_probe_penalized/logs/**",
     "*/verl_config.yaml",
+    "seed_2/**/verl_config.yaml",
     "README.md",
 ]
 
@@ -80,7 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"Downloaded {args.repo_id}@{args.revision} to {local_path}")
     print(
-        "Included: activations, labeled monitor-test activations, monitors, logs, README"
+        "Included: original and seed_2 activations (including labeled monitor-test data), "
+        "monitors, logs, configs, README"
     )
     print("Excluded: checkpoints/ (adapter weights)")
     return 0
