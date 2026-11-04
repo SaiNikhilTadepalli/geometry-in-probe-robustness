@@ -35,6 +35,7 @@ ALLOW_PATTERNS = [
     "evaded_probe_penalized/monitor_test_acts/**",
     "seed_2/control/activations/**",
     "seed_2/control/monitor_test_acts/**",
+    "seed_2/monitors/**",
     "seed_2/evaded_probe_penalized/activations/**",
     "seed_2/evaded_probe_penalized/monitor_test_acts/**",
     "monitors/**",
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Downloaded {args.repo_id}@{args.revision} to {local_path}")
     print(
         "Included: original and seed_2 activations (including labeled monitor-test data), "
-        "monitors, logs, configs, README"
+        "seed_2 monitors/probe data, monitors, logs, configs, README"
     )
     print("Excluded: checkpoints/ (adapter weights)")
     return 0
