@@ -6,11 +6,26 @@ without refitting the 2,560-dimensional maps. It uses the frozen logistic
 probe, fit-calibrated threshold, and probe-training overlap exclusion. Existing
 summary artifacts are left unchanged.
 
-Run: ``python experiments/c_lg_probe_recovery_layer22.py``
-Outputs: ``results/C_lg_probe_recovery_layer22.json/.csv`` and a named probe
-recovery sidecar under ``results/triage``.
+Run: ``python experiments/c_lg_probe_recovery_layer22.py [--data-dir DIR] [--results-dir DIR]``
+Outputs: ``<results>/C_lg_probe_recovery_layer22.json/.csv`` and a named probe
+recovery sidecar under ``<results>/triage``.
 """
 from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument("--data-dir", type=Path, default=None,
+                    help="Data root (default: <repo>/data/qwen3_rh). Overrides QWEN3_RH_DATA_DIR.")
+parser.add_argument("--results-dir", type=Path, default=None,
+                    help="Results directory (default: <repo>/results). Overrides QWEN3_RH_RESULTS_DIR.")
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 from common import *  # noqa: F401,F403
 

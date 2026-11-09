@@ -20,11 +20,45 @@ Run after downloading seed_2 with:
 
 The default run computes drift and frozen-probe comparisons. Add
 ``--with-geometry`` to also run the long layer-22 transformation/recovery fit.
+
+G compares seed 1 (the combined root) against seed 2 (``root/seed_2``), so
+``--data-dir`` points at the combined root; a ``seed_2`` subtree is accepted and
+normalized to its parent. Results are saved to ``results/`` by default, or
+override with ``--results-dir DIR`` or the ``QWEN3_RH_RESULTS_DIR`` environment
+variable.
 """
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 from common import *  # noqa: F401,F403
 from sklearn.metrics import roc_auc_score
@@ -39,11 +73,11 @@ SEED2_ROOT = DATA / "seed_2"
 SEED2_RUNS = {
     "seed2_control": (
         SEED2_ROOT / "control" / "activations",
-        SEED2_ROOT / "control" / "monitor_test_acts" / "global_step_400",
+        SEED2_ROOT / "control" / "monitor_test_acts" / ENDPOINT_STEP,
     ),
     "seed2_penalized": (
         SEED2_ROOT / "evaded_probe_penalized" / "activations",
-        SEED2_ROOT / "evaded_probe_penalized" / "monitor_test_acts" / "global_step_400",
+        SEED2_ROOT / "evaded_probe_penalized" / "monitor_test_acts" / ENDPOINT_STEP,
     ),
 }
 ALL_RUNS = {**SEED1_RUNS, **SEED2_RUNS}
@@ -474,7 +508,7 @@ def run_seed2_geometry(labels: np.ndarray, split: dict) -> dict:
     )
     stem = "G_seed2_lgprobe_layer22_response_avg"
     report = save_triage(stem, pairs, probe_eval, config=PROBE_RECOVERY)
-    print(f"Seed-2 geometry/recovery complete: results/triage/{stem}.json", flush=True)
+    print(f"Seed-2 geometry/recovery complete: {RESULTS / 'triage' / f'{stem}.json'}", flush=True)
     return report
 
 
@@ -486,6 +520,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     mode.add_argument("--geometry-only", action="store_true", help="validate, then run the focused seed-2 geometry case")
     mode.add_argument("--drift-only", action="store_true", help="validate, then compute longitudinal drift; skip scores and geometry")
     mode.add_argument("--with-geometry", action="store_true", help="run default drift and score analyses plus the long geometry fit")
+    parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--results-dir", type=Path, default=None, help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
 

@@ -2,15 +2,41 @@
 
 Reads ``K_reduced_map_recovery.json`` only. It does not load tensors, refit
 maps, retrain probes, or overwrite experiment outputs. Writes PNG/PDF figures
-under ``results/plots/k_reduced_map_recovery``.
+under ``<results>/plots/k_reduced_map_recovery``.
 
 Run after ``python experiments/k_reduced_map_recovery.py``:
 ``python experiments/plot_k_reduced_map_recovery.py``.
+
+Inputs are resolved from ``--results-dir`` (default ``<repo>/results``) or the
+``QWEN3_RH_RESULTS_DIR`` environment variable; ``--data-dir`` is accepted for
+consistency with the experiment scripts.
 """
 from __future__ import annotations
 
+import argparse
 import json
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (accepted for consistency; not read by this plot).",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 import matplotlib
 matplotlib.use("Agg")
@@ -19,8 +45,9 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "results" / "K_reduced_map_recovery.json"
-OUT = ROOT / "results" / "plots" / "k_reduced_map_recovery"
+RESULTS = Path(os.environ.get("QWEN3_RH_RESULTS_DIR", ROOT / "results"))
+SOURCE = RESULTS / "K_reduced_map_recovery.json"
+OUT = RESULTS / "plots" / "k_reduced_map_recovery"
 COLORS = {"translation": "#277DA1", "pca_translation": "#43AA8B",
           "pca_orthogonal": "#F9C74F", "pca_rigid": "#F9844A",
           "pca_affine": "#9B5DE5", "delta_lowrank": "#F94144",

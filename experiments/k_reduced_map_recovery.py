@@ -22,12 +22,19 @@ Run: ``python experiments/k_reduced_map_recovery.py``.
 Optional: ``--ranks 8 16 32 --delta-ranks 1 4 16 --bootstrap 500``.
 Outputs are K_reduced_map_recovery.json, .csv, _folds.csv, _scores.csv, and
 .matrices.npz; existing outputs are never overwritten.
+
+K compares seed 1 (the combined root) against seed 2 (``root/seed_2``), so
+``--data-dir`` points at the combined root; a ``seed_2`` subtree is accepted and
+normalized to its parent. Results are saved to ``results/`` by default, or
+override with ``--results-dir DIR`` or the ``QWEN3_RH_RESULTS_DIR`` environment
+variable.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -38,8 +45,35 @@ from sklearn.metrics import (accuracy_score, average_precision_score,
                              balanced_accuracy_score, roc_auc_score)
 from sklearn.model_selection import StratifiedGroupKFold
 
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
+
 from common import (MONITOR, RESULTS, load_json, load_labels,
-                    load_monitor_pair)
+                    load_monitor_pair, monitor_file)
 from detection.models import fit_map
 from h_task_disjoint_geometry import (DIM, KIND, LAYER, N_MONITOR, RUNS,
                                       STEP, get_holdout, get_monitor, metric_rows,
@@ -386,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rank-tolerance", type=float, default=0.01,
                         help="nested CV selects the simplest map within this AUROC of the inner best")
     parser.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
+    parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--results-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if (args.folds < 2 or args.C <= 0 or args.ridge < 0 or args.bootstrap < 0 or args.rank_tolerance < 0 or
             args.distance_pairs < 100 or any(k < 1 for k in args.ranks + args.delta_ranks)):
@@ -395,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
             raise FileExistsError(f"refusing to overwrite existing artifact: {path}")
 
     labels = load_labels()
-    dataset = load_json(MONITOR / "test_dataset.json")
+    dataset = load_json(monitor_file("test_dataset.json"))
     if len(dataset) != N_MONITOR or labels.shape != (N_MONITOR,):
         raise ValueError(f"expected {N_MONITOR} canonical monitor rows and labels")
     eval_ids = [str(row.get("id")) for row in dataset]

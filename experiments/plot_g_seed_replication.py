@@ -6,13 +6,39 @@ within-run activation drift over training. Captions state that the probes were
 trained on seed 1 and that two run pairs do not establish run-level effects.
 
 Run: ``python experiments/plot_g_seed_replication.py``. PNG and PDF figures
-are written to ``results/plots/g_seed_replication``.
+are written to ``<results>/plots/g_seed_replication``.
+
+Inputs are resolved from ``--results-dir`` (default ``<repo>/results``) or the
+``QWEN3_RH_RESULTS_DIR`` environment variable; ``--data-dir`` is accepted for
+consistency with the experiment scripts.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (accepted for consistency; not read by this plot).",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 import matplotlib
 matplotlib.use("Agg")
@@ -21,7 +47,7 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
+RESULTS = Path(os.environ.get("QWEN3_RH_RESULTS_DIR", ROOT / "results"))
 OUT = RESULTS / "plots" / "g_seed_replication"
 PROBE_CSV = RESULTS / "G_seed_replication_probe_scores.csv"
 DRIFT_CSV = RESULTS / "G_seed_replication_drift.csv"

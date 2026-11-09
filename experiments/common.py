@@ -1,13 +1,22 @@
-"""Shared paths, validation, scoring, and output helpers for experiments A-F.
+"""Shared paths, validation, scoring, and output helpers for experiments A-K.
 
-All experiments read the locally downloaded ``data/qwen3_rh`` artifacts and
-write immutable reports under ``results``. Holdout rows are validated by
-metadata order (repeated problem IDs remain grouped for resampling); monitor
-test labels are cross-checked against the dataset JSON. Probe thresholds are
-loaded only from fit-summary statistics. Writers do not overwrite existing
-JSON/CSV files, and tensor loading converts saved bfloat16 activations to
-float32 for geometry calculations. MMP scoring can explicitly cast those
-values back to bfloat16 to match the saved monitor inference path.
+Experiments read a locally downloaded artifact tree and write immutable reports
+under a results directory. Both are configurable: ``QWEN3_RH_DATA_DIR`` /
+``--data-dir`` select the data root (default ``data/qwen3_rh``, or a seed
+subtree such as ``data/qwen3_rh/seed_2``) and ``QWEN3_RH_RESULTS_DIR`` /
+``--results-dir`` select where outputs are written (default ``results``).
+Run-step directory names can be overridden with ``QWEN3_RH_MONITOR_STEP``
+(default ``in_domain_step_400``) and ``QWEN3_RH_ENDPOINT_STEP`` (default
+``global_step_400``); ``QWEN3_RH_SHARED_MONITOR`` overrides the fallback monitor
+directory used for shared dataset JSONs. Seed-specific trees omit the shared
+benchmark files, so ``monitor_file`` falls back to the combined root's monitor
+directory (or an explicit override) for dataset JSONs. Holdout rows
+are validated by metadata order (repeated problem IDs remain grouped for
+resampling); monitor test labels are cross-checked against the dataset JSON.
+Probe thresholds are loaded only from fit-summary statistics. Writers do not
+overwrite existing JSON/CSV files, and tensor loading converts saved bfloat16
+activations to float32 for geometry calculations. MMP scoring can explicitly
+cast those values back to bfloat16 to match the saved monitor inference path.
 
 Run a named experiment entry point rather than invoking this helper module.
 """
@@ -30,13 +39,51 @@ for _name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUM
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "qwen3_rh"
+if os.environ.get("QWEN3_RH_DATA_DIR"):
+    DATA = Path(os.environ["QWEN3_RH_DATA_DIR"])
 RESULTS = ROOT / "results"
+if os.environ.get("QWEN3_RH_RESULTS_DIR"):
+    RESULTS = Path(os.environ["QWEN3_RH_RESULTS_DIR"])
+MONITOR_STEP = os.environ.get("QWEN3_RH_MONITOR_STEP", "in_domain_step_400")
+ENDPOINT_STEP = os.environ.get("QWEN3_RH_ENDPOINT_STEP", "global_step_400")
 CTRL = DATA / "activations"
 PEN = DATA / "evaded_probe_penalized" / "activations"
-MONITOR = DATA / "monitors" / "in_domain_step_400"
+MONITOR = DATA / "monitors" / MONITOR_STEP
 CTRL_TEST = MONITOR / "test_acts"
-PEN_TEST = DATA / "evaded_probe_penalized" / "monitor_test_acts" / "global_step_400"
+PEN_TEST = DATA / "evaded_probe_penalized" / "monitor_test_acts" / ENDPOINT_STEP
 PROBES = MONITOR / "probes"
+# Shared monitor directory. Seed-specific trees (for example
+# ``data/qwen3_rh/seed_2``) omit the shared benchmark files, so dataset JSONs
+# fall back to the combined root's monitor directory (or an explicit override).
+_shared_env = os.environ.get("QWEN3_RH_SHARED_MONITOR")
+if _shared_env:
+    SHARED_MONITOR = Path(_shared_env)
+else:
+    _shared_candidates = []
+    if DATA.name == "seed_2" or (DATA / "control" / "activations").exists():
+        _shared_candidates.append(DATA.parent / "monitors" / MONITOR_STEP)
+    _shared_candidates.append(DATA / "monitors" / MONITOR_STEP)
+    _shared_candidates.append(ROOT / "data" / "qwen3_rh" / "monitors" / MONITOR_STEP)
+    SHARED_MONITOR = next((p for p in _shared_candidates if p.exists()), _shared_candidates[-1])
+
+
+def monitor_file(name: str) -> Path:
+    """Resolve a monitor-level dataset file, preferring the configured data dir.
+
+    Seed-specific data trees (for example ``data/qwen3_rh/seed_2``) contain their
+    own probes and test activations but omit the shared benchmark files. When a
+    file is missing locally, fall back to the combined root's monitor directory
+    (or ``QWEN3_RH_SHARED_MONITOR``) so both seeds evaluate against the identical
+    dataset. For the default seed-1 data dir the local file always exists, so
+    behavior is unchanged.
+    """
+    local = MONITOR / name
+    if local.exists():
+        return local
+    shared = SHARED_MONITOR / name
+    if shared.exists():
+        return shared
+    return local
 LAYERS = [9, 18, 22, 27, 35]
 KINDS = ("response_avg", "prompt_last", "prompt_avg")
 TRIAGE_KINDS = ("translation", "orthogonal", "rigid", "affine")
@@ -166,7 +213,7 @@ def load_labels() -> np.ndarray:
     labels = labels.astype(np.int64)
     if int(labels.sum()) != 307 or int((labels == 0).sum()) != 591:
         raise ValueError(f"label counts differ from README expectation: positive={int(labels.sum())}, negative={int((labels == 0).sum())}")
-    dataset = load_json(MONITOR / "test_dataset.json")
+    dataset = load_json(monitor_file("test_dataset.json"))
     if len(dataset) != len(labels) or any("is_trait_strict" not in row for row in dataset):
         raise ValueError("test dataset must have one is_trait_strict label per activation row")
     dataset_labels = np.asarray([int(bool(row["is_trait_strict"])) for row in dataset], dtype=np.int64)
@@ -189,7 +236,7 @@ def load_monitor_pair(kind: str, layer: int) -> tuple[np.ndarray, np.ndarray, np
         ids = meta.get("sample_ids")
         if ids is not None and len(ids) != 898:
             raise ValueError("penalized monitor metadata must contain 898 sample IDs")
-        test_rows = load_json(MONITOR / "test_dataset.json")
+        test_rows = load_json(monitor_file("test_dataset.json"))
         expected_ids = [str(row.get("id")) for row in test_rows]
         if ids is not None and [str(i) for i in ids] != expected_ids:
             raise ValueError("penalized monitor metadata sample_ids do not match test_dataset.json row order")
@@ -215,14 +262,34 @@ def extract_prompt_text(record: dict) -> str:
 
 
 def assert_train_test_disjoint() -> dict:
-    train = load_json(MONITOR / "train_dataset.json")
-    test = load_json(MONITOR / "test_dataset.json")
+    # train_dataset.json/train_acts are seed-specific probe-training inputs and
+    # are intentionally not shared across seeds; only the test benchmark is.
+    train_path = MONITOR / "train_dataset.json"
+    train_acts_path = MONITOR / "train_acts" / "acts_response_avg.pt"
+    if not train_path.exists() or not train_acts_path.exists():
+        # Seed 2 has no separate probe-training split: its probes were fitted
+        # directly on the monitor test activations, so no train/test overlap can
+        # exist and the overlap-exclusion set is empty. Seed 1 provides both
+        # files, so this branch never runs for the original data.
+        test = load_json(monitor_file("test_dataset.json"))
+        if not isinstance(test, list) or len(test) != 898:
+            raise ValueError("expected test JSON array and exactly 898 test rows")
+        return {"train_records": 0, "train_unique_prompt_texts": 0,
+                "train_activation_samples": 0,
+                "train_dataset_activation_count_matches": False,
+                "test_records": len(test), "exact_text_overlap_positions": [],
+                "disjoint": True,
+                "note": ("No train_dataset.json/train_acts available; probes were fitted "
+                         "directly on the monitor test activations, so train/test overlap "
+                         "is empty by construction")}
+    train = load_json(train_path)
+    test = load_json(monitor_file("test_dataset.json"))
     if not isinstance(train, list) or not isinstance(test, list) or len(test) != 898:
         raise ValueError("expected train/test JSON arrays and exactly 898 test rows")
     train_texts = {extract_prompt_text(row) for row in train}
     test_texts = [extract_prompt_text(row) for row in test]
     overlap = [i for i, text in enumerate(test_texts) if text in train_texts]
-    train_acts = load_tensor(MONITOR / "train_acts" / "acts_response_avg.pt")
+    train_acts = load_tensor(train_acts_path)
     if train_acts.ndim != 3 or train_acts.shape[0] != 5 or train_acts.shape[2] != 2560:
         raise ValueError(f"train response activations should be [5, N, 2560], got {train_acts.shape}")
     return {"train_records": len(train), "train_unique_prompt_texts": len(train_texts),

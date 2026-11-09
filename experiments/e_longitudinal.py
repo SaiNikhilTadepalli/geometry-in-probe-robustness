@@ -11,10 +11,36 @@ high-dimensional and may be slow; saved completed reports are reused.
 Run: ``python experiments/e_longitudinal.py`` or add ``--full``.
 Outputs: E1/E2/E3 JSON and CSV files, triage reports/matrices, and E1 drift
 plots. A single seed per run makes cross-run differences descriptive only.
+
+Inputs default to ``data/qwen3_rh`` and results to ``results/``; override with
+``--data-dir DIR`` / ``--results-dir DIR`` or the ``QWEN3_RH_DATA_DIR`` /
+``QWEN3_RH_RESULTS_DIR`` environment variables.
 """
 from __future__ import annotations
-
 import argparse
+import os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Root data directory (default: <repo>/data/qwen3_rh). "
+         "Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 from common import *  # noqa: F401,F403
 from detection.diagnostics import relative_drift
@@ -171,6 +197,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true",
                         help="run the original full triage schedule at every planned E2/E3 checkpoint")
+    parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--results-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     ensure_data(); assert_holdout_alignment()
     e1_series()

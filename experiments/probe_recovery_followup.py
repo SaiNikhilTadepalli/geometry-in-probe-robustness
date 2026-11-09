@@ -5,11 +5,26 @@ layer-22 geometry maps to compare all three frozen probes. No probes are fit.
 The script performs probe-recovery evaluations and shuffled-pair null refits;
 it does not rerun A-F or refit geometry when the cached maps are available.
 
-Run: ``python experiments/probe_recovery_followup.py``.
-Outputs: ``results/probe_recovery_followup_layer22.json/.csv`` and named
-recovery sidecars under ``results/triage``.
+Run: ``python experiments/probe_recovery_followup.py [--data-dir DIR] [--results-dir DIR]``.
+Outputs: ``<results>/probe_recovery_followup_layer22.json/.csv`` and named
+recovery sidecars under ``<results>/triage``.
 """
 from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument("--data-dir", type=Path, default=None,
+                    help="Data root (default: <repo>/data/qwen3_rh). Overrides QWEN3_RH_DATA_DIR.")
+parser.add_argument("--results-dir", type=Path, default=None,
+                    help="Results directory (default: <repo>/results). Overrides QWEN3_RH_RESULTS_DIR.")
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 from common import *  # noqa: F401,F403
 

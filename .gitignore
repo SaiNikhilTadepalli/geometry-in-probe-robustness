@@ -5,3 +5,5 @@ __pycache__/
 .uv-python/
 data/
 results/
+results_seed_1/
+results_seed_2/

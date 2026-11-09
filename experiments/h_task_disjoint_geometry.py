@@ -11,30 +11,64 @@ reported. This is geometry-only and does not need a seed-2-trained probe.
 
 Run: ``python experiments/h_task_disjoint_geometry.py``. Outputs are
 H_task_disjoint_geometry.json/.csv/.matrices.npz and are never overwritten.
+
+H compares seed 1 (the combined root) against seed 2 (``root/seed_2``), so
+``--data-dir`` points at the combined root; a ``seed_2`` subtree is accepted and
+normalized to its parent. Results are saved to ``results/`` by default, or
+override with ``--results-dir DIR`` or the ``QWEN3_RH_RESULTS_DIR`` environment
+variable.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from common import (CTRL, CTRL_TEST, DATA, LAYERS, LIGHT, MONITOR, PEN,
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
+
+from common import (CTRL, CTRL_TEST, DATA, ENDPOINT_STEP, LAYERS, LIGHT, MONITOR, PEN,
                     RESULTS, activation_path, load_json, load_labels, load_monitor_pair,
-                    load_tensor, write_csv, write_json)
+                    load_tensor, monitor_file, write_csv, write_json)
 from detection.models import fit_map
 
 
 SEED2 = DATA / "seed_2"
 RUNS = {
-    1: (CTRL, PEN, CTRL_TEST, DATA / "evaded_probe_penalized" / "monitor_test_acts" / "global_step_400"),
+    1: (CTRL, PEN, CTRL_TEST, DATA / "evaded_probe_penalized" / "monitor_test_acts" / ENDPOINT_STEP),
     2: (SEED2 / "control" / "activations",
         SEED2 / "evaded_probe_penalized" / "activations",
-        SEED2 / "control" / "monitor_test_acts" / "global_step_400",
-        SEED2 / "evaded_probe_penalized" / "monitor_test_acts" / "global_step_400"),
+        SEED2 / "control" / "monitor_test_acts" / ENDPOINT_STEP,
+        SEED2 / "evaded_probe_penalized" / "monitor_test_acts" / ENDPOINT_STEP),
 }
 LAYER, KIND, STEP = 22, "response_avg", 400
 N_HOLDOUT, N_MONITOR, DIM = 704, 898, 2560
@@ -170,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bootstrap", type=int, default=1000,
                         help="task-cluster bootstrap draws for the 70 held-out task IDs")
     parser.add_argument("--ridge", type=float, default=LIGHT.ridge)
+    parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--results-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not args.ranks or any(k < 1 for k in args.ranks) or args.null_refits < 0 or args.bootstrap < 0 or args.ridge < 0:
         parser.error("ranks must be positive and null-refits, bootstrap, ridge must be nonnegative")
@@ -178,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
         raise FileExistsError(f"H outputs already exist; move/archive them before rerunning: {outputs}")
 
     labels = load_labels()
-    dataset = load_json(MONITOR / "test_dataset.json")
+    dataset = load_json(monitor_file("test_dataset.json"))
     if len(dataset) != N_MONITOR:
         raise ValueError(f"canonical test dataset must have {N_MONITOR} rows")
     test_ids = [str(row.get("id")) for row in dataset]

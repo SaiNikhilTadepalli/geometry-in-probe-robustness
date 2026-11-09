@@ -10,11 +10,39 @@ training-overlap rows are excluded, and shuffled-pair nulls are included.
 
 This is high-dimensional and can take a long time for cases without cached
 maps. It does not retrain a probe. Outputs are ``C_end_state_refined.json`` and
-CSVs plus per-case triage reports and matrices under ``results/triage``.
+CSVs plus per-case triage reports and matrices under ``<results>/triage``.
 Existing result files are preserved; inspect partial outputs before resuming.
+
+Inputs default to ``data/qwen3_rh`` and results to ``results/``; override with
+``--data-dir DIR`` / ``--results-dir DIR`` or the ``QWEN3_RH_DATA_DIR`` /
+``QWEN3_RH_RESULTS_DIR`` environment variables.
 """
 
 from __future__ import annotations
+import argparse
+import os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Root data directory (default: <repo>/data/qwen3_rh). "
+    "Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+    "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 from common import *  # noqa: F401,F403
 

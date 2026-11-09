@@ -13,14 +13,48 @@ does not refit maps, train probes, or read model checkpoints.
 Run from the repository root:
     python experiments/plot_blog_evidence.py
 
-Outputs are written to ``results/plots/blog_evidence``. These are explanatory
+Outputs are written to ``<results>/plots/blog_evidence``. These are explanatory
 figures from the existing two-seed data, not new independent evidence.
+
+Inputs are resolved from ``--data-dir`` (combined root, default
+``<repo>/data/qwen3_rh``) and ``--results-dir`` (default ``<repo>/results``), or
+the ``QWEN3_RH_DATA_DIR`` / ``QWEN3_RH_RESULTS_DIR`` environment variables. A
+``seed_2`` subtree passed to ``--data-dir`` is normalized to its parent.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 import matplotlib
 matplotlib.use("Agg")

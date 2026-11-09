@@ -1,19 +1,33 @@
 """Create presentation plots from saved experiment outputs, without refitting.
 
 The script reads the A-F JSON/CSV artifacts and writes PNGs to
-``results/plots/analysis``. It prefers precision-matched D metrics when present
+``<results>/plots/analysis``. It prefers precision-matched D metrics when present
 and excludes legacy float32 MMP recovery sidecars until corrected sidecars are
 available. Other saved experiments and matrix artifacts are read-only.
 
-Run: ``python experiments/plot_results.py``. Regenerate plots after updating
-source metrics; existing PNGs are replaced by this plotting pass.
+Run: ``python experiments/plot_results.py [--data-dir DIR] [--results-dir DIR]``.
+Regenerate plots after updating source metrics; existing PNGs are replaced by
+this plotting pass.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import math
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument("--data-dir", type=Path, default=None,
+                    help="Data root (default: <repo>/data/qwen3_rh). Overrides QWEN3_RH_DATA_DIR.")
+parser.add_argument("--results-dir", type=Path, default=None,
+                    help="Results directory (default: <repo>/results). Overrides QWEN3_RH_RESULTS_DIR.")
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 import matplotlib
 matplotlib.use("Agg")
@@ -22,7 +36,7 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
+RESULTS = Path(os.environ.get("QWEN3_RH_RESULTS_DIR", ROOT / "results"))
 TRIAGE = RESULTS / "triage"
 OUT = RESULTS / "plots" / "analysis"
 COLORS = {"translation": "#2a9d8f", "orthogonal": "#e9c46a", "rigid": "#f4a261", "affine": "#e76f51"}
@@ -42,6 +56,14 @@ def read_csv(path: Path):
             return list(csv.DictReader(f))
     except OSError:
         return []
+
+
+def preferred_json(*names: str) -> dict:
+    for name in names:
+        path = RESULTS / name
+        if path.exists():
+            return read_json(path) or {}
+    return {}
 
 
 def ci(value):
@@ -64,7 +86,7 @@ def finish(fig, filename):
 
 
 def plot_evasion():
-    b = read_json(RESULTS / "B_evasion.json") or {}
+    b = preferred_json("B_evasion_refined.json", "B_evasion.json")
     d_path = next((p for p in (RESULTS / "D_cross_probe_precision_matched.json",
                                RESULTS / "D_cross_probe_refined.json",
                                RESULTS / "D_cross_probe.json") if p.exists()), None)
@@ -140,7 +162,7 @@ def plot_longitudinal_drift():
 
 
 def plot_e2_fits():
-    report = read_json(RESULTS / "E2_within_run.json") or {}
+    report = preferred_json("E2_within_run.json", "E2_within_run_focused.json")
     rows = report.get("rows", [])
     kinds = sorted({r.get("kind") for r in rows if r.get("drift_explained")})
     if not kinds:
@@ -171,7 +193,7 @@ def plot_e2_fits():
 
 
 def plot_e3_fits():
-    summary = read_json(RESULTS / "E3_run_divergence_focused.json") or {}
+    summary = preferred_json("E3_run_divergence.json", "E3_run_divergence_focused.json")
     rows = summary.get("rows", [])
     kinds = sorted({r.get("kind") for r in rows})
     models = ("translation", "orthogonal", "rigid", "affine")

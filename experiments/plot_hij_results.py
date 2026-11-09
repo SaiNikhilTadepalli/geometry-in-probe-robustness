@@ -4,15 +4,48 @@ This script reads saved H/I/J artifacts only. It does not refit maps or probes.
 It validates the linear-translation AUROC invariance reported by corrected J
 before plotting, uses task-clustered confidence intervals where available, and
 adds captions that state the key design limits. It writes PNG and PDF versions
-to ``results/plots/hij_analysis``; rerunning replaces only these plot files.
+to ``<results>/plots/hij_analysis``; rerunning replaces only these plot files.
 
 Run: ``python experiments/plot_hij_results.py``.
+
+Inputs are resolved from ``--results-dir`` (default ``<repo>/results``) or the
+``QWEN3_RH_RESULTS_DIR`` environment variable; ``--data-dir`` is accepted for
+consistency with the experiment scripts.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 import matplotlib
 matplotlib.use("Agg")
@@ -21,7 +54,7 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
+RESULTS = Path(os.environ.get("QWEN3_RH_RESULTS_DIR", ROOT / "results"))
 OUT = RESULTS / "plots" / "hij_analysis"
 H_CSV = RESULTS / "H_task_disjoint_geometry.csv"
 I_JSON = RESULTS / "I_translation_inverse_audit.json"

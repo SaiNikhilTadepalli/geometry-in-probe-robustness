@@ -7,12 +7,27 @@ precision and fit-calibrated thresholds. This only loads artifacts and runs
 probe inference: it fits no transformation maps and performs no shuffled
 recovery refits.
 
-Run: ``python experiments/audit_mmp_score_precision.py``.
+Run: ``python experiments/audit_mmp_score_precision.py [--data-dir DIR] [--results-dir DIR]``.
 Creates versioned precision-audit files and
-``results/D_mmp_precision_metrics.json/.csv`` without overwriting the original
+``<results>/D_mmp_precision_metrics.json/.csv`` without overwriting the original
 D experiment results.
 """
 from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument("--data-dir", type=Path, default=None,
+                    help="Data root (default: <repo>/data/qwen3_rh). Overrides QWEN3_RH_DATA_DIR.")
+parser.add_argument("--results-dir", type=Path, default=None,
+                    help="Results directory (default: <repo>/results). Overrides QWEN3_RH_RESULTS_DIR.")
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    os.environ["QWEN3_RH_DATA_DIR"] = str(args.data_dir)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 from common import *  # noqa: F401,F403
 from sklearn.metrics import roc_auc_score

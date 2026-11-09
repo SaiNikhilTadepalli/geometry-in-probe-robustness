@@ -8,7 +8,7 @@ hyperplane as the other axes.
 
 Inputs are the saved monitor activations and Experiment K's matrices. This
 script does not refit candidate maps or probes. It writes standalone Plotly
-HTML files under ``results/plots/activation_3d``; open them in a browser and
+HTML files under ``<results>/plots/activation_3d``; open them in a browser and
 drag to rotate, scroll to zoom, or click legend entries to hide traces.
 
 Run from the repository root:
@@ -17,11 +17,44 @@ Run from the repository root:
 
 Requires optional ``plotly``. UMAP is not used here: shared linear PCA makes
 the plotted axes and cross-condition coordinates easier to compare.
+
+Inputs are resolved from ``--data-dir`` (combined root, default
+``<repo>/data/qwen3_rh``) and ``--results-dir`` (default ``<repo>/results``), or
+the ``QWEN3_RH_DATA_DIR`` / ``QWEN3_RH_RESULTS_DIR`` environment variables. A
+``seed_2`` subtree passed to ``--data-dir`` is normalized to its parent.
 """
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
 
 import numpy as np
 from sklearn.decomposition import PCA
@@ -187,6 +220,8 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=20261028)
     parser.add_argument("--arrows", type=int, default=60,
                         help="paired paths per corrected condition")
+    parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--results-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.arrows < 0:
         parser.error("--arrows must be nonnegative")

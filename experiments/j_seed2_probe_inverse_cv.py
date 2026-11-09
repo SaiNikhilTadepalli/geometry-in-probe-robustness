@@ -13,12 +13,18 @@ Run: ``python experiments/j_seed2_probe_inverse_cv.py``. Outputs corrected
 J-v2 fold, out-of-fold score, and summary files; existing files are not
 overwritten. Pooled out-of-fold AUROC is intentionally not used for condition
 comparisons because fold-specific score offsets make it unsuitable here.
+
+J analyzes seed 2 (``root/seed_2``), so ``--data-dir`` points at the combined
+root; a ``seed_2`` subtree is accepted and normalized to its parent. Results are
+saved to ``results/`` by default, or override with ``--results-dir DIR`` or the
+``QWEN3_RH_RESULTS_DIR`` environment variable.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -28,12 +34,39 @@ from sklearn.metrics import (accuracy_score, average_precision_score,
                              balanced_accuracy_score, roc_auc_score)
 from sklearn.model_selection import StratifiedGroupKFold
 
-from common import DATA, LAYERS, MONITOR, RESULTS, load_json, load_labels
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument(
+    "--data-dir",
+    type=Path,
+    default=None,
+    help="Combined data root (default: <repo>/data/qwen3_rh). A seed_2 subtree "
+         "is normalized to its parent. Overrides QWEN3_RH_DATA_DIR env var.",
+)
+parser.add_argument(
+    "--results-dir",
+    type=Path,
+    default=None,
+    help="Results directory (default: <repo>/results). "
+         "Overrides QWEN3_RH_RESULTS_DIR env var.",
+)
+args, _ = parser.parse_known_args()
+if args.data_dir:
+    candidate = Path(args.data_dir)
+    if candidate.name == "seed_2" or (
+        (candidate / "control" / "activations").exists()
+        and not (candidate / "activations").exists()
+    ):
+        candidate = candidate.parent
+    os.environ["QWEN3_RH_DATA_DIR"] = str(candidate)
+if args.results_dir:
+    os.environ["QWEN3_RH_RESULTS_DIR"] = str(args.results_dir)
+
+from common import DATA, ENDPOINT_STEP, LAYERS, MONITOR, RESULTS, load_json, load_labels, monitor_file
 
 
 SEED2 = DATA / "seed_2"
-CONTROL = SEED2 / "control" / "monitor_test_acts" / "global_step_400"
-PENALIZED = SEED2 / "evaded_probe_penalized" / "monitor_test_acts" / "global_step_400"
+CONTROL = SEED2 / "control" / "monitor_test_acts" / ENDPOINT_STEP
+PENALIZED = SEED2 / "evaded_probe_penalized" / "monitor_test_acts" / ENDPOINT_STEP
 H_MATRIX = RESULTS / "H_task_disjoint_geometry.matrices.npz"
 N, D, LAYER = 898, 2560, 22
 OUT_JSON = RESULTS / "J_seed2_probe_inverse_cv_v2.json"
@@ -133,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--C", type=float, default=1.0, help="fixed L2 logistic-regression inverse regularization (default: 1)")
     parser.add_argument("--bootstrap", type=int, default=2000, help="task-cluster bootstrap draws (default: 2000)")
     parser.add_argument("--seed", type=int, default=20261024, help="fold/bootstrap random seed")
+    parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--results-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.folds < 2 or args.bootstrap < 0 or args.C <= 0:
         parser.error("folds must be >=2, C positive, and bootstrap nonnegative")
@@ -143,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         raise FileNotFoundError(f"run experiments/h_task_disjoint_geometry.py first: {H_MATRIX}")
 
     labels = load_labels()
-    canonical = load_json(MONITOR / "test_dataset.json")
+    canonical = load_json(monitor_file("test_dataset.json"))
     if len(canonical) != N or len(labels) != N:
         raise ValueError(f"expected {N} canonical monitor rows and labels")
     ids = [str(row.get("id")) for row in canonical]
