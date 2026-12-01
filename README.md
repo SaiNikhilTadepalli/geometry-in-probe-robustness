@@ -1,5 +1,7 @@
 # Geometry in probe robustness
 
+*Produced as part of the October cohort of the [Mercial Research Fellowship](https://mercial.uk/fellowship.html).*
+
 This repository is a small activation-forensics toolkit for a Qwen3-4B model that was trained with reinforcement learning on a reward-hacking task. There are two training runs: a control run and a run that was penalized with a linear probe on layer 22. The analysis asks the question: when the penalized model evades the probe, can the change in its activations be described by a simple global transformation?
 
 The code compares the control and penalized runs at matching steps. It tests permutation, rotation/reflection, translation, affine, and low-rank maps, then checks whether applying the inverse of each map restores a frozen probe's scores. A second seed is included for replication. This is a single case study: one probe, one control run, and one penalized run, repeated for a second seed. It is not a general claim about how models evade probes.
